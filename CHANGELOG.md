@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+-   **MultiSafepay:** reading an order was only asked again after a network
+    error. When the API itself answered a valid request with a 5xx (a plain
+    text `Gateway Timeout`) or with `401 Unauthorized - Client info:
+    ERR_OTHER`, the webhook or return failed with a 500. Those answers are
+    now asked once more too; other API errors still fail right away.
+
+## [4.3.2] - 2026-11-03
+
+### Fixed
+
 -   **MultiSafepay:** a webhook fetched the order twice: once for the status
     and once more for the timestamps, consumer details and payment type. The
     second call occasionally came back `Unauthorized - Client info: ERR_OTHER`

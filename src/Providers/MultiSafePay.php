@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use GuzzleHttp\Client as GuzzleClient;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Client\NetworkExceptionInterface;
+use MultiSafepay\Exception\ApiException;
 use MultiSafepay\ValueObject\Money;
 use MultiSafepay\ValueObject\UnitPrice;
 use Marshmallow\Payable\Models\Payment;
@@ -189,13 +190,35 @@ class MultiSafePay extends Provider implements PaymentProviderContract
 
         try {
             return $transactionManager->get($payment->provider_id);
-        } catch (NetworkExceptionInterface) {
+        } catch (NetworkExceptionInterface|ApiException $exception) {
+            if (!$this->isTemporaryFailure($exception)) {
+                throw $exception;
+            }
+
             /**
-             * The MultiSafepay API now and then stalls on a single request.
-             * Ask once more before failing the webhook or the return.
+             * The MultiSafepay API now and then stalls on or refuses a single
+             * request. Ask once more before failing the webhook or the return.
              */
             return $transactionManager->get($payment->provider_id);
         }
+    }
+
+    /**
+     * Whether asking MultiSafepay again can help. Besides a network error that
+     * is a 5xx and the 401 "Client info: ERR_OTHER" their API occasionally
+     * answers a valid key with. The HTTP status is read from the context: the
+     * exception code is MultiSafepay's own (a plain text 504 gets 412), except
+     * for the 501 and 503 the SDK throws without a context.
+     */
+    protected function isTemporaryFailure(NetworkExceptionInterface|ApiException $exception): bool
+    {
+        if ($exception instanceof NetworkExceptionInterface) {
+            return true;
+        }
+
+        $http_status = (int) ($exception->getContextValue('http_response_code') ?? $exception->getCode());
+
+        return $http_status === 401 || $http_status >= 500;
     }
 
     public function handleResponse(Payment $payment): PaymentStatusResponse
